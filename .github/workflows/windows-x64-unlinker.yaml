@@ -1,0 +1,49 @@
+name: windows-x64-unlinker
+
+# Builds a Release x64 Unlinker.exe and uploads it as an artifact.
+# The existing ci workflow only runs for main, so it never builds the iw4x branch.
+# Runs only when started by hand: Actions > windows-x64-unlinker > Run workflow, then pick the branch.
+# Fork-only workflow. Not meant to be sent upstream.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-unlinker:
+    name: Build Unlinker.exe (Windows x64 Release)
+    runs-on: windows-2025-vs2026
+    steps:
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v3.0.0
+
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      # The version in the exe comes from "git describe --tags". The fork has no tags,
+      # so fetch them from upstream. Otherwise the exe reports the version "dev".
+      - name: Fetch upstream tags
+        run: git fetch --tags https://github.com/iw4x-x64/oat.git
+
+      - name: Premake generate
+        env:
+          PREMAKE_NO_PROMPT: 1
+        run: ./generate.bat
+
+      # Build only Unlinker and the zone loading tests (plus what they depend on), not the whole solution.
+      # UseMultiToolTask and TrackFileAccess match the ci workflow and speed up MSVC builds.
+      - name: Build
+        run: msbuild /m /p:TrackFileAccess=false /p:UseMultiToolTask=true /p:Configuration=Release /p:Platform=x64 "/t:Tools\UnlinkerCli;Tests\ZoneLoadingTests" build
+
+      - name: Test zone loading
+        working-directory: ${{ github.workspace }}/build/lib/Release_x64/tests
+        run: ./ZoneLoadingTests
+
+      - name: Upload Unlinker.exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: Unlinker-windows-x64-${{ github.sha }}
+          path: build/bin/Release_x64/Unlinker.exe
+          if-no-files-found: error
